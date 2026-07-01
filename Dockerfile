@@ -15,8 +15,9 @@ RUN groupadd -g 1000 kiro && useradd -u 1000 -g kiro kiro
 # Install uv
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
-# Set working directory
+# Set working directory and give ownership to kiro user
 WORKDIR /app
+RUN chown kiro:kiro /app
 
 # Install dependencies first (better layer caching)
 COPY pyproject.toml uv.lock ./
@@ -31,6 +32,10 @@ COPY --chown=kiro:kiro . .
 RUN --mount=type=secret,id=uv_index_artifactory_username,env=UV_INDEX_ARTIFACTORY_USERNAME \
     --mount=type=secret,id=uv_index_artifactory_password,env=UV_INDEX_ARTIFACTORY_PASSWORD \
     uv sync --frozen --no-dev
+
+# Remove runtime files that should not be in image
+# (in case they were copied from build context or cache)
+RUN rm -f credentials.json state.json
 
 # Create directories with proper permissions for non-root user
 RUN mkdir -p debug_logs .cache/uv && \

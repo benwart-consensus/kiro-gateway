@@ -2,9 +2,9 @@ name: Docker Build and Test
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 env:
   REGISTRY: ghcr.io
@@ -84,6 +84,11 @@ jobs:
             type=sha,prefix={{branch}}-
             type=raw,value=latest,enable={{is_default_branch}}
 
+      - name: Clean up test artifacts
+        run: |
+          rm -f credentials.json state.json
+          echo "Cleaned up test artifacts (credentials.json, state.json)"
+
       - name: Build Docker image
         uses: docker/build-push-action@v5
         with:
@@ -113,7 +118,43 @@ jobs:
           sarif_file: "trivy-results.sarif"
           category: "docker-image"
 
-      - name: Test Docker image
+      - name: Test Docker image structure
+        run: |
+          echo "=== Testing Docker image structure ==="
+
+          # Test 1: File structure and permissions (verifies our chown fix)
+          docker run --rm kiro-gateway:test sh -c "
+            test -f /app/main.py && \
+            test -d /app/kiro && \
+            test -w /app && \
+            touch /app/test.tmp && rm /app/test.tmp && \
+            echo '✓ File structure and write permissions OK'
+          "
+
+          # Test 2: Python imports (verifies all dependencies installed)
+          docker run --rm kiro-gateway:test uv run python -c "
+          import kiro
+          import kiro.auth
+          import kiro.account_manager
+          import kiro.config
+          import kiro.routes_openai
+          import kiro.routes_anthropic
+          import fastapi
+          import httpx
+          import loguru
+          import uvicorn
+          print('✓ All critical imports OK')
+          "
+
+          # Test 3: CLI works (verifies entry point)
+          docker run --rm kiro-gateway:test uv run python main.py --version
+
+          echo ""
+          echo "========================================="
+          echo "✓ Docker image structure tests passed"
+          echo "========================================="
+
+      - name: Test Docker image runtime
         run: |
           # Start container with test credentials
           docker run -d \
